@@ -3,8 +3,11 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { poloha, smer } from "./slunce.js";
 import { pevne, stavba, obdelnik, kridlo, pohyb, volno, ROZMERY } from "./kolize.js";
-import { otexturuj, stitkyDveri, cedulka, ledLogo, stinyPod } from "./vzhled.js";
+import { stitkyDveri, cedulka, ledLogo, stinyPod } from "./vzhled.js";
 import { figurky } from "./figurky.js";
+import { materialy, okoli, kouty } from "./materialy.js";
+import { majitel } from "./majitel.js";
+import { detaily } from "./detaily.js";
 import { polepy, oblicej } from "./polepy.js";
 import { zvuky } from "./zvuky.js";
 import { mobil, jeMobil } from "./mobil.js";
@@ -74,23 +77,13 @@ async function spust(obsah) {
   // ---------- model ----------
   const gltf = await new GLTFLoader().parseAsync(await nacti("model.glb", obsah.verze), "");
   scene.add(gltf.scene);
-  // low poly vzhled: levne matne materialy, cerne prvky trochu zesvetlit, at je videt tvar
-  const nahrady = new Map();
-  gltf.scene.traverse((o) => {
-    if (!o.isMesh) return;
-    const m = o.material;
-    if (!nahrady.has(m)) {
-      const n = new THREE.MeshLambertMaterial({ name: m.name, color: m.color, map: m.map, transparent: m.transparent,
-        opacity: m.opacity, alphaTest: m.alphaTest, side: m.side, emissive: m.emissive, emissiveIntensity: m.emissiveIntensity });
-      if (["Cerna", "Guma", "Ocel"].includes(m.name)) n.color.offsetHSL(0, 0, { Cerna: 0.035, Guma: 0.06, Ocel: 0.05 }[m.name]);
-      nahrady.set(m, n);
-    }
-    o.material = nahrady.get(m);
-  });
+  materialy(gltf.scene);
+  okoli(renderer, scene);
+  kouty(scene, D, zB);
   gltf.scene.traverse((o) => {
     if (!o.isMesh) return;
     const sklo = o.material.name === "Sklo";
-    o.castShadow = !sklo && o.material.name !== "Zarivka";
+    o.castShadow = !sklo && !["Zarivka", "Displej"].includes(o.material.name);
     o.receiveShadow = true;
   });
   const skupina = (p) => gltf.scene.children.filter((o) => o.name.startsWith(p));
@@ -137,7 +130,6 @@ async function spust(obsah) {
   }
   volitelne.forEach((o) => { o.visible = false; });
   led.forEach(ledLogo);
-  otexturuj(gltf.scene);
   stitkyDveri(dvere, D);
   stinyPod(vybaveni, ROZMERY);
   cedulka(scene, "AGOGE SHOP", zB(34.6, 5.79, 2.78), Math.PI, 1.5);
@@ -146,7 +138,9 @@ async function spust(obsah) {
   cedulka(scene, "PROSÍM, ZUJTE SE", zB(38.65, 16.9, 2.05), 0, 1.7);
   const obr = JSON.parse(new TextDecoder().decode(await nacti("foto.json", obsah.verze)));
   await polepy(scene, zB, obr);
-  const postavy = figurky(scene, D, vybaveni, await oblicej(obr));
+  const ziveDetaily = detaily(scene, D, zB, gltf.scene, vybaveni);
+  const postavy = figurky(scene, D, vybaveni);
+  const jan = await majitel(scene, D, zB, obr, await oblicej(obr));
   cedulka(scene, "JAN JIRKAL, MAJITEL", zB(33.89, 4.2, 0.64), -Math.PI / 2, 0.9);
   // bublinky nad zachodem a sprchou
   const bublina = (text, p) => { const c = document.createElement("canvas"); c.width = 512; c.height = 128;
@@ -164,7 +158,7 @@ async function spust(obsah) {
   const zavri = texturaBubliny("Hej, zavři dveře!");
 
   // ---------- svetla a slunce ----------
-  const nebe = new THREE.HemisphereLight(0xffffff, 0x9a948a, 2);
+  const nebe = new THREE.HemisphereLight(0xfff8ee, 0x6d665c, 1);
   const slunce = new THREE.DirectionalLight(0xffffff, 3);
   slunce.castShadow = true;
   slunce.shadow.mapSize.setScalar(jeMobil ? 2048 : 4096);
@@ -185,15 +179,16 @@ async function spust(obsah) {
     const p = poloha(cas.mesic, 21, cas.hodina, D.poloha.lat, D.poloha.lon);
     const s = smer(p.vyska, p.azimut, D.poloha.azimut_osy_x);
     slunce.position.set(20 + s[0] * 60, s[1] * 60, -8.6 + s[2] * 60);
-    slunce.intensity = 2.5 * meze(p.vyska / 20, 0, 1);
+    slunce.intensity = 3 * meze(p.vyska / 20, 0, 1);
     slunce.color.set(p.vyska < 10 ? 0xffb070 : 0xfff4e5);
     const den = meze((p.vyska + 6) / 30, 0, 1);
     const zapnuto = cas.svetla ?? true;
-    nebe.intensity = 0.35 + 1.6 * den + (zapnuto ? 0.5 : 0);
+    nebe.intensity = 0.15 + 0.7 * den + (zapnuto ? 0.35 : 0);
+    scene.environmentIntensity = 0.15 + 0.45 * den + (zapnuto ? 0.4 : 0);
     if (p.vyska < 0) scene.background.copy(barvy.noc).lerp(barvy.svit, meze((p.vyska + 8) / 8, 0, 1));
     else scene.background.copy(barvy.svit).lerp(barvy.den, meze(p.vyska / 15, 0, 1));
     const zap = cas.svetla ?? true;          // v gymu se sviti, dokud to uzivatel nevypne
-    lampy.forEach((l) => { l.intensity = zap ? 30 : 0; });
+    lampy.forEach((l) => { l.intensity = zap ? 24 : 0; });
     if (zarivka) zarivka.emissiveIntensity = zap ? 2 : 0.05;
     $("#b-svetla").classList.toggle("aktivni", zap);
     const h = Math.floor(cas.hodina), m = Math.round((cas.hodina - h) * 60);
@@ -246,10 +241,17 @@ async function spust(obsah) {
   tlacitko("#r-nastroje", "Smazat měření", () => smazMereni());
   const zvuk = zvuky(D);
   tlacitko("#r-nastroje", "Zvuk", (b) => b.classList.toggle("aktivni", zvuk.prepni()));
+  tlacitko("#r-nastroje", "Hudba", (b) => b.classList.toggle("aktivni", zvuk.hudba()));
   tlacitko("#r-nastroje", "Upravit rozmístění", (b) => upravaPrepni(b), "b-uprava");
-  prepinac("#r-nastroje", "Lidé", true, (z) => { postavy.ukaz(z); bubliny.forEach((b) => { b.s.visible = z; }); });
+  prepinac("#r-nastroje", "Lidé", true, (z) => { postavy.ukaz(z); jan.ukaz(z); bubliny.forEach((b) => { b.s.visible = z; }); });
   prepinac("#r-nastroje", "Prvky současného gymu", false, (z) => { volitelne.forEach((o) => { o.visible = z; }); stiny(); });
   tlacitko("#r-nastroje", "Zapomenout heslo", () => { localStorage.removeItem(ULOZENE); location.reload(); });
+  // grafika: kdyz by se prochazeni trhalo, samo se snizi rozliseni
+  const rozliseni = [Math.min(devicePixelRatio, 1.6), Math.min(devicePixelRatio, 1.25), 1, 0.8];
+  let stupen = 0, pomale = 0, rucne = false;
+  const nastavStupen = (n) => { stupen = n; renderer.setPixelRatio(rozliseni[n]); renderer.setSize(innerWidth, innerHeight); $("#b-grafika").textContent = `Grafika: ${["nejlepší", "vysoká", "střední", "úsporná"][n]} (G)`; };
+  const grafikaPrepni = () => { rucne = true; nastavStupen((stupen + 1) % rozliseni.length); };
+  tlacitko("#r-nastroje", "Grafika: nejlepší (G)", grafikaPrepni, "b-grafika");
   let popisky = false;
   prepinac("#r-nastroje", "Popisky místností", false, (z) => { popisky = z; if (!z) stitky.forEach((s) => { s.el.hidden = true; }); });
   const stitky = D.mistnosti.map((m) => {
@@ -359,6 +361,7 @@ async function spust(obsah) {
     if (e.code === "Escape") { konec(); return; }
     if (e.code === "Space" && chuze.aktivni) { e.preventDefault(); if (chuze.vyska === 0 && !e.repeat) chuze.vz = 3.3; }
     if (e.code === "KeyL") svetlaPrepni();
+    if (e.code === "KeyG") grafikaPrepni();
     if (e.code === "KeyM") mereniPrepni();
     if (e.code === "KeyF") $("#fps").hidden = !$("#fps").hidden;
     if (e.code === "KeyH" && chuze.aktivni) $("#napoveda").hidden = !$("#napoveda").hidden;
@@ -520,6 +523,9 @@ async function spust(obsah) {
     if (cas.hraje) { cas.hodina = Math.min(21, cas.hodina + dt * 0.5); if (cas.hodina >= 21) cas.hraje = false; nastavCas(); }
     animujDvere(dt);
     postavy.snimek(ted / 1000);
+    jan.snimek(ted / 1000, chuze.aktivni ? [chuze.x, chuze.y] : null);
+    ziveDetaily.snimek(ted / 1000);
+    if (chuze.aktivni) zvuk.misto(chuze.x, chuze.y);
     bubliny.forEach((b, i) => {
       const blizko = b.u && chuze.aktivni && Math.hypot(chuze.x - b.u[0], chuze.y - b.u[1]) < 1.6;
       b.s.material.map = blizko ? zavri : b.mapy[(Math.floor(ted / 3500) + i) % b.mapy.length];
@@ -543,6 +549,9 @@ async function spust(obsah) {
     snimky++;
     if (ted - odkdy > 500) {
       $("#fps").textContent = `${Math.round(snimky * 1000 / (ted - odkdy))} fps · ${renderer.info.render.calls} volání · ${renderer.info.render.triangles} troj.`;
+      const fps = snimky * 1000 / (ted - odkdy);
+      pomale = fps < 45 && fps > 8 && !document.hidden && ted > 6000 ? pomale + 1 : 0;
+      if (!rucne && pomale >= 6 && stupen < rozliseni.length - 1) { nastavStupen(stupen + 1); pomale = 0; }
       snimky = 0; odkdy = ted;
     }
   });

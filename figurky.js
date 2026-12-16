@@ -1,39 +1,47 @@
-// Animovane low poly postavy. Vse je ve ctyrech InstancedMesh = par vykreslovacich volani pro vsechny.
+// Animovane postavy. Vse je v par InstancedMesh = malo vykreslovacich volani pro vsechny.
 // Souradnice postavy: +x kam kouka, +y doleva, +z nahoru (jako v Blenderu), pocatek na podlaze.
 import * as THREE from "three";
 
 const FIGURINA = "#d6d0c6";   // hladka figurina ve sprse, bez obleceni a bez detailu tela
+const VLASY = ["#2a1d16", "#6b4423", "#111010", "#b98a4e", "#4a2f1d", "#8a3b1c"];
 const KUZE = "#d9a47c", KALHOTY = "#1b191a", BOTY = "#f2f0ec", OCEL = "#c9ccd0", KOTOUC = "#e72035";
 
-// hlava majitele: vetsi, s oblicejem z fotky, vlasy a drdol
-function hlavaMajitele(oblicej) {
-  const h = new THREE.Group(), r = 0.15;
-  const koule = (polomer, barva, ...uhly) => new THREE.Mesh(new THREE.SphereGeometry(polomer, 20, 14, ...uhly), new THREE.MeshLambertMaterial({ color: barva }));
-  h.add(koule(r, KUZE));
-  const tvar = new THREE.Mesh(new THREE.SphereGeometry(r * 1.02, 20, 16, Math.PI / 2 - 0.95, 1.9, 0.33, Math.PI - 0.62),
-    new THREE.MeshBasicMaterial({ map: oblicej, transparent: true, color: 0xdddddd }));
-  h.add(tvar);
-  h.add(koule(r * 1.05, "#2a1d16", Math.PI / 2 + 0.95, 2 * Math.PI - 1.9, 0, 2.1));      // vlasy vzadu a po stranach
-  h.add(koule(r * 1.04, "#2a1d16", 0, 2 * Math.PI, 0, 0.5));                              // temeno
-  const drdol = koule(0.055, "#2a1d16"); drdol.position.set(0, r * 0.95, -r * 0.45); h.add(drdol);
-  h.scale.set(1, 1.2, 1);
-  return h;
+// potisk trenerskeho tricka: vpredu logo Agoge, na zadech TRENÉR
+function potisk(radky) {
+  const c = document.createElement("canvas"); c.width = 256; c.height = 128;
+  const g = c.getContext("2d");
+  g.fillStyle = "#fff"; g.textAlign = "center"; g.textBaseline = "middle";
+  radky.forEach(([text, velikost, x, y]) => { g.font = `900 ${velikost}px "Helvetica Neue", -apple-system, Arial, sans-serif`; g.fillText(text, x, y, 240); });
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
 }
+const CERVENA = "#e72035";
 
-export function figurky(scena, D, vybaveni, oblicej) {
-  const seznam = D.lide;
+export function figurky(scena, D, vybaveni) {
+  const seznam = D.lide.filter((e) => e.poza !== "kancl");   // majitele resi majitel.js
   const N = seznam.length;
   const vytvor = (geo, max) => {
-    const m = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial(), max);
+    const m = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ roughness: 0.72, envMapIntensity: 0.7 }), max);
     m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     m.frustumCulled = false; m.raycast = () => {}; scena.add(m); return m;
   };
-  const valce = vytvor(new THREE.CylinderGeometry(1, 1, 1, 7), N * 24 + 320);
-  const koule = vytvor(new THREE.SphereGeometry(1, 9, 7), N * 10 + 120);
-  const boty = vytvor(new THREE.BoxGeometry(1, 1, 1), N * 2 + 20);
+  const valce = vytvor(new THREE.CylinderGeometry(1, 1, 1, 14), N * 24 + 340);
+  const kuzely = vytvor(new THREE.CylinderGeometry(0.72, 1, 1, 14), N * 14);      // zuzujici se koncetiny a trup
+  const koule = vytvor(new THREE.SphereGeometry(1, 16, 12), N * 34 + 160);
+  const boty = vytvor(new THREE.BoxGeometry(1, 1, 1), 40);
+  const vlasy = vytvor(new THREE.SphereGeometry(1, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.56), N);
+  const stitky = (radky, sirka, vyska) => {
+    const m = new THREE.InstancedMesh(new THREE.PlaneGeometry(sirka, vyska),
+      new THREE.MeshStandardMaterial({ map: potisk(radky), transparent: true, alphaTest: 0.3, roughness: 0.8 }), N);
+    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    m.frustumCulled = false; m.raycast = () => {}; scena.add(m); return m;
+  };
+  const logaTricek = stitky([["ᐱGOGE", 66, 128, 36], ["GYM", 66, 128, 96]], 0.2, 0.1);
+  const napisy = stitky([["TRENÉR", 64, 128, 64]], 0.32, 0.16);
+  const VSE = [valce, kuzely, koule, boty, vlasy, logaTricek, napisy];
   const pocet = new Map(), barva = new THREE.Color(), mat = new THREE.Matrix4(), q = new THREE.Quaternion();
-  const s = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), d = new THREE.Vector3();
-  let poz = [0, 0], rot = 0, z0 = 0, obarvit = true;
+  const s = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), d = new THREE.Vector3(), qv = new THREE.Quaternion(), Zos = new THREE.Vector3(0, 0, 1);
+  let poz = [0, 0], rot = 0, z0 = 0, obarvit = true, osoba = 0;
 
   const svet = ([x, y, z]) => new THREE.Vector3(poz[0] + x * Math.cos(rot) - y * Math.sin(rot), z + z0, -(poz[1] + x * Math.sin(rot) + y * Math.cos(rot)));
   function dej(mesh, p, quat, meritko, b) {
@@ -61,22 +69,74 @@ export function figurky(scena, D, vybaveni, oblicej) {
     const w = kam.map((e, i) => e - u[i] * sk), wl = Math.hypot(...w) || 1;
     return [od.map((e, i) => e + u[i] * a + w[i] / wl * h), od.map((e, i) => e + u[i] * l)];
   }
+  // zuzujici se dil: silnejsi u "a", slabsi u "b"; pricne muze byt splostely (rx = hloubka, ry = sirka)
+  const osaX = new THREE.Vector3(), osaZ = new THREE.Vector3(), baze = new THREE.Matrix4();
+  function dil(a, b, rx, ry, c) {
+    const A = svet(a), B = svet(b);
+    d.subVectors(B, A); const l = d.length() || 1e-6; d.divideScalar(l);
+    osaX.set(Math.cos(rot), 0, -Math.sin(rot)).addScaledVector(d, -(d.x * Math.cos(rot) - d.z * Math.sin(rot))).normalize();
+    osaZ.crossVectors(osaX, d);
+    q.setFromRotationMatrix(baze.makeBasis(osaX, d, osaZ));
+    dej(kuzely, A.add(B).multiplyScalar(0.5), q, s.set(rx, l, ry), prebarvit && (c === KUZE || c === FIGURINA) ? prebarvit : c);
+  }
+  const elips = (p, rx, ry, rz, c) => dej(koule, svet(p), q.setFromAxisAngle(Y, rot), s.set(rx, rz, ry), prebarvit && (c === KUZE || c === FIGURINA) ? prebarvit : c);
+  const mezi = (a, b, t) => a.map((e, i) => e + (b[i] - e) * t);
   function noha(bok, chodidlo, tricko, kam = [1, 0, 0], barva = KALHOTY) {
     const [kol, kot] = koncetina(bok, chodidlo, kam, 0.45, 0.44);
-    valec(bok, kol, 0.085, barva); valec(kol, kot, 0.062, barva); bod(kol, 0.075, barva);
+    const sortky = barva === KALHOTY && osoba % 2 === 0, holen = sortky ? KUZE : barva;
+    dil(bok, kol, 0.095, 0.095, sortky ? KUZE : barva); bod(kol, 0.068, holen);
+    dil(kol, kot, 0.068, 0.068, holen); bod(kot, 0.048, holen);
+    if (sortky) { valec(bok, mezi(bok, kol, 0.68), 0.098, KALHOTY); bod(bok, 0.098, KALHOTY); }
+    if (!prebarvit && barva !== KUZE) {                  // bota s podrazkou
+      elips([kot[0] + 0.05, kot[1], kot[2] - 0.015], 0.13, 0.062, 0.055, osoba % 3 ? BOTY : "#e72035");
+      elips([kot[0] + 0.05, kot[1], kot[2] - 0.055], 0.14, 0.068, 0.024, "#1b191a");
+      if (sortky) valec(mezi(kol, kot, 0.82), kot, 0.052, "#f2f0ec");   // ponozky
+    } else elips([kot[0] + 0.05, kot[1], kot[2] - 0.02], 0.11, 0.05, 0.035, barva === KUZE ? KUZE : holen);
     return [kol, kot];
-    dej(boty, svet([kot[0] + 0.06, kot[1], kot[2] - 0.02]), q.setFromAxisAngle(Y, rot), s.set(0.26, 0.09, 0.12), BOTY);
   }
   function ruka(rameno, dlan, tricko, kam = [-1, 0, -0.3]) {
     const [lok, ruk] = koncetina(rameno, dlan, kam, 0.31, 0.3);
-    valec(rameno, lok, 0.05, tricko); valec(lok, ruk, 0.038, KUZE); bod(rameno, 0.062, tricko); bod(ruk, 0.048, KUZE);
+    const tilko = !prebarvit && osoba % 3 === 1;
+    elips(rameno, 0.07, 0.07, 0.07, tilko ? KUZE : tricko);
+    dil(rameno, lok, 0.058, 0.058, KUZE); if (!tilko) valec(rameno, mezi(rameno, lok, 0.55), 0.06, tricko);   // kratky rukav
+    bod(lok, 0.043, KUZE); dil(lok, ruk, 0.045, 0.045, KUZE);
+    bod(ruk, 0.035, KUZE); elips([ruk[0] + 0.025, ruk[1], ruk[2] - 0.008], 0.05, 0.028, 0.035, KUZE);        // dlan
   }
   function trup(bok, hrud, tricko, hlavaJina, boky = KALHOTY) {
-    valec(bok, hrud, 0.15, tricko); bod(bok, 0.15, boky); bod(hrud, 0.165, tricko);
+    const pas = mezi(bok, hrud, 0.36);
+    elips(bok, 0.12, 0.15, 0.12, boky);
+    valec(bok, pas, 0.112, tricko);
+    dil(hrud, pas, 0.13, 0.19, tricko);                  // hrudnik se k pasu zuzuje
+    elips(hrud, 0.13, 0.19, 0.12, tricko);
     const v = [hrud[0] - bok[0], hrud[1] - bok[1], hrud[2] - bok[2]], l = Math.hypot(...v);
-    const krk = hrud.map((e, i) => e + v[i] / l * 0.17), hlava = hrud.map((e, i) => e + v[i] / l * 0.3);
-    valec(hrud, krk, 0.05, KUZE);
-    if (!hlavaJina) bod(hlava, 0.115, KUZE);
+    const krk = hrud.map((e, i) => e + v[i] / l * 0.18), hlava = hrud.map((e, i) => e + v[i] / l * 0.3);
+    if (tricko === CERVENA && !prebarvit) {
+      const nahoru = v.map((e) => e / l), vpred = [nahoru[2], 0, -nahoru[0]];
+      for (const [mesh, strana] of [[logaTricek, 1], [napisy, -1]]) {
+        const stred = mezi(bok, hrud, 0.8).map((e, i) => e + vpred[i] * 0.138 * strana);
+        const P = svet(stred);
+        const Zn = svet(stred.map((e, i) => e + vpred[i] * strana)).sub(P).normalize();
+        const Yn = svet(stred.map((e, i) => e + nahoru[i])).sub(P).normalize();
+        q.setFromRotationMatrix(baze.makeBasis(new THREE.Vector3().crossVectors(Yn, Zn), Yn, Zn));
+        dej(mesh, P, q, s.set(1, 1, 1), "#ffffff");
+      }
+    }
+    valec(hrud, krk, 0.047, KUZE);
+    if (!hlavaJina) {
+      const [x, y, z] = hlava;
+      elips(hlava, 0.103, 0.096, 0.12, KUZE);
+      if (!prebarvit) {                                  // oci, nos, usi, pusa, vlasy
+        for (const k of [-1, 1]) {
+          elips([x + 0.094, y + 0.034 * k, z + 0.012], 0.01, 0.016, 0.011, "#f6f3ee"); bod([x + 0.103, y + 0.034 * k, z + 0.012], 0.0075, "#26180f");
+          elips([x + 0.096, y + 0.036 * k, z + 0.035], 0.007, 0.025, 0.006, VLASY[osoba % VLASY.length]);
+          elips([x, y + 0.097 * k, z], 0.02, 0.013, 0.032, KUZE);
+        }
+        elips([x + 0.103, y, z - 0.012], 0.018, 0.015, 0.022, KUZE);
+        elips([x + 0.088, y, z - 0.055], 0.012, 0.032, 0.008, "#8a4a40");
+        dej(vlasy, svet([x - 0.012, y, z + 0.018]), q.setFromAxisAngle(Y, rot).multiply(qv.setFromAxisAngle(Zos, 0.42)), s.set(0.115, 0.118, 0.11), VLASY[osoba % VLASY.length]);
+        if (osoba % 4 === 2) { bod([x - 0.12, y, z + 0.02], 0.05, VLASY[osoba % VLASY.length]); dil([x - 0.13, y, z + 0.01], [x - 0.17, y, z - 0.18], 0.035, 0.035, VLASY[osoba % VLASY.length]); }   // culik
+      }
+    }
     return hlava;
   }
   function cinka(x, z, polomer) {
@@ -84,8 +144,6 @@ export function figurky(scena, D, vybaveni, oblicej) {
     for (const k of [-0.74, 0.74]) valec([x, k - 0.035, z], [x, k + 0.035, z], polomer, KOTOUC);
   }
 
-  const hlava = hlavaMajitele(oblicej);
-  scena.add(hlava);
   const deska = (p, m, c) => dej(boty, svet(p), q.setFromAxisAngle(Y, rot), s.set(m[0], m[2], m[1]), c);
   function sprchovani(t, c, zena) {
     prebarvit = FIGURINA;
@@ -112,15 +170,6 @@ export function figurky(scena, D, vybaveni, oblicej) {
     valec([0, 0, 0.026], [0, 0, 0.03], 0.36, "#7fb6d8");   // kaluz
   }
   const POZY = {
-    kancl(t, c) {                                       // sedi a pise na klavesnici, obcas se rozhledne
-      for (const k of [-1, 1]) {
-        noha([0, 0.11 * k, 0.58], [0.45, 0.14 * k, 0.11], c, [0.3, 0, 1]);
-        ruka([0.05, 0.23 * k, 1.04], [0.66, 0.11 * k, 0.82 + 0.02 * Math.max(0, Math.sin(t * 13 + k * 1.6))], c, [-0.2, k, -1]);
-      }
-      const h = trup([0, 0, 0.6], [0.06, 0, 1.03], c, true);
-      hlava.position.copy(svet([h[0], h[1], h[2] + 0.04]));
-      hlava.rotation.y = rot + Math.PI / 2 + 0.35 * Math.sin(t * 0.5) * Math.max(0, Math.sin(t * 0.23));
-    },
     zachod(t, c) {                                      // sedi na zachode, kalhoty u kotniku, v ruce mobil
       const MODRE = "#2456a6";
       for (const k of [-1, 1]) {
@@ -225,7 +274,7 @@ export function figurky(scena, D, vybaveni, oblicej) {
   const stroje = seznam.map((e) => e.stroj && vybaveni.filter((o) => o.userData.typ === e.stroj[0]).sort((a, b) => a.name.localeCompare(b.name))[e.stroj[1]]);
   let viditelne = true;
   return {
-    ukaz(z) { viditelne = z; valce.visible = koule.visible = boty.visible = hlava.visible = z; },
+    ukaz(z) { viditelne = z; VSE.forEach((m) => { m.visible = z; }); },
     snimek(t) {
       if (!viditelne) return;
       pocet.clear();
@@ -233,11 +282,11 @@ export function figurky(scena, D, vybaveni, oblicej) {
         const o = stroje[i];
         poz = o ? [o.position.x, -o.position.z] : e.p;          // jde se strojem, kdyz ho nekdo presune
         rot = (o ? o.userData.rot : e.rot) * Math.PI / 180;
-        z0 = 0;
+        z0 = 0; osoba = i;
         POZY[e.poza](t + i * 1.7, e.tricko, i);
       });
       pavouk(t);
-      for (const m of [valce, koule, boty]) {
+      for (const m of VSE) {
         m.count = pocet.get(m) || 0; m.instanceMatrix.needsUpdate = true;
         if (obarvit && m.instanceColor) m.instanceColor.needsUpdate = true;
       }

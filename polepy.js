@@ -1,4 +1,4 @@
-// Polepy na zdech: motivacni napisy, cernobile fotky, galerie tymu u recepce.
+// Polepy na zdech: motivacni napisy, barevne fotky, galerie tymu u recepce.
 import * as THREE from "three";
 
 const nacti = (url) => new Promise((ok, chyba) => { const i = new Image(); i.onload = () => ok(i); i.onerror = chyba; i.src = url; });
@@ -9,20 +9,14 @@ function deska(scena, canvas, sirka, poz, rotY) {
   const t = new THREE.CanvasTexture(canvas);
   t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   const m = new THREE.Mesh(new THREE.PlaneGeometry(sirka, sirka * canvas.height / canvas.width),
-    new THREE.MeshBasicMaterial({ map: t, color: 0xd8d8d8 }));
+    new THREE.MeshBasicMaterial({ map: t, color: 0xdadada, toneMapped: false }));
   m.position.copy(poz); m.rotation.y = rotY; scena.add(m);
   return m;
 }
-// vyrez obrazku na zadany pomer (stred, mirne nahoru kvuli obliceji), cernobile s vetsim kontrastem
-function cernobile(g, img, x, y, w, h) {
+// vyrez obrazku na zadany pomer (stred, mirne nahoru kvuli obliceji), barevne
+function vyrez(g, img, x, y, w, h) {
   const k = Math.max(w / img.width, h / img.height), sw = w / k, sh = h / k;
   g.drawImage(img, (img.width - sw) / 2, (img.height - sh) * 0.3, sw, sh, x, y, w, h);
-  const d = g.getImageData(x, y, w, h), p = d.data;
-  for (let i = 0; i < p.length; i += 4) {
-    const s = Math.max(0, Math.min(255, (0.3 * p[i] + 0.6 * p[i + 1] + 0.1 * p[i + 2] - 128) * 1.15 + 128));
-    p[i] = p[i + 1] = p[i + 2] = s;
-  }
-  g.putImageData(d, x, y);
 }
 function text(g, t, x, y, vel, barva, maxSirka) {
   g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = barva;
@@ -41,7 +35,7 @@ function foto(img, w, h, popisek) {
   const [c, g] = platno(w, h);
   g.fillStyle = "#1b191a"; g.fillRect(0, 0, w, h);
   const dole = popisek ? Math.round(h * 0.13) : 12;
-  cernobile(g, img, 12, 12, w - 24, h - 12 - dole);
+  vyrez(g, img, 12, 12, w - 24, h - 12 - dole);
   g.fillStyle = "#e72035"; g.fillRect(12, h - dole, w - 24, 6);
   if (popisek) text(g, popisek, w / 2, h - dole / 2 + 3, Math.round(dole * 0.55), "#fff", w - 30);
   return c;
@@ -64,6 +58,8 @@ export async function polepy(scena, zB, obr) {
   naStene(foto(gym[6], 640, 430), 1.95, 25.1, 1.6);
   naStene(napis(["DNES TĚŽCE", "ZÍTRA LEHCE"], 800, 380), 2.6, 30.05, 3.0);
   naStene(foto(gym[2], 640, 430), 2.1, 30.05, 1.6);
+  // jizni stena pod okny
+  [[3, 3.0], [4, 13.6], [7, 18.9], [0, 29.2]].forEach(([i, x]) => deska(scena, foto(gym[i], 640, 430), 2.2, zB(x, 0.012, 2.05), Math.PI));
   // galerie tymu na zapadni stene recepce (x = 32.35), nad gauci
   const X = 32.362, P = Math.PI / 2;
   deska(scena, napis(["NÁŠ AGOGE TEAM"], 1400, 220), 3.4, zB(X, 14.42, 3.62), P);
