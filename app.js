@@ -7,6 +7,7 @@ import { otexturuj, stitkyDveri, cedulka, ledLogo, stinyPod } from "./vzhled.js"
 import { figurky } from "./figurky.js";
 import { polepy, oblicej } from "./polepy.js";
 import { zvuky } from "./zvuky.js";
+import { mobil, jeMobil } from "./mobil.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 const $ = (s) => document.querySelector(s);
@@ -52,7 +53,7 @@ if (localStorage.getItem(ULOZENE)) { $("#heslo").value = localStorage.getItem(UL
 async function spust(obsah) {
   const D = obsah.dispozice, K = D.konstanty;
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+  renderer.setPixelRatio(Math.min(devicePixelRatio, jeMobil ? 1.25 : 1.5));
   renderer.setSize(innerWidth, innerHeight);
   renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.shadowMap.enabled = true;
@@ -166,7 +167,7 @@ async function spust(obsah) {
   const nebe = new THREE.HemisphereLight(0xffffff, 0x9a948a, 2);
   const slunce = new THREE.DirectionalLight(0xffffff, 3);
   slunce.castShadow = true;
-  slunce.shadow.mapSize.set(4096, 4096);
+  slunce.shadow.mapSize.setScalar(jeMobil ? 2048 : 4096);
   Object.assign(slunce.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 1, far: 140 });
   slunce.shadow.bias = -0.0005; slunce.shadow.normalBias = 0.03;
   slunce.target.position.set(20, 0, -8.6);
@@ -278,7 +279,7 @@ async function spust(obsah) {
     $("#napoveda").innerHTML = "<b>WASD</b> chůze · <b>Shift</b> běh · <b>mezerník</b> skok · <b>E</b> dveře<br><b>L</b> světla · <b>M</b> měření · <b>H</b> nápověda · <b>Esc</b> zpět";
     camera.fov = 75; camera.updateProjectionMatrix();
     // bez zamceni kurzoru se rozhlizi tazenim mysi
-    renderer.domElement.requestPointerLock?.()?.catch?.(() => {});
+    if (!jeMobil) renderer.domElement.requestPointerLock?.()?.catch?.(() => {});
   }
   function konec() {
     if (!chuze.aktivni) return;
@@ -295,7 +296,7 @@ async function spust(obsah) {
   });
   let tazeni = null;
   addEventListener("pointermove", (e) => {
-    if (!chuze.aktivni || (!document.pointerLockElement && !(e.buttons & 1))) return;
+    if (jeMobil || !chuze.aktivni || (!document.pointerLockElement && !(e.buttons & 1))) return;
     chuze.uhelY -= e.movementX * 0.002;
     chuze.uhelX = meze(chuze.uhelX - e.movementY * 0.002, -1.4, 1.4);
   });
@@ -332,10 +333,12 @@ async function spust(obsah) {
     const v = (klavesy.has("ShiftLeft") || klavesy.has("ShiftRight") ? 4.0 : 1.6) * dt;
     const je = (...k) => k.some((c) => klavesy.has(c)) ? 1 : 0;
     const vpred = je("KeyW", "ArrowUp") - je("KeyS", "ArrowDown"), vpravo = je("KeyD", "ArrowRight") - je("KeyA", "ArrowLeft");
-    if (vpred || vpravo) {
+    const [jx, jy] = chuze.joy || [0, 0];                      // joystick na telefonu
+    if (vpred || vpravo || jx || jy) {
       const f = [-Math.sin(chuze.uhelY), Math.cos(chuze.uhelY)], r = [Math.cos(chuze.uhelY), Math.sin(chuze.uhelY)];
-      const n = Math.hypot(vpred, vpravo);
-      const [x, y] = pohyb(chuze.x, chuze.y, (f[0] * vpred + r[0] * vpravo) / n * v, (f[1] * vpred + r[1] * vpravo) / n * v, boxy, usecky());
+      const n = Math.hypot(vpred, vpravo) || 1;
+      const vx = vpravo / n + jx * 1.6, vy = vpred / n + jy * 1.6;
+      const [x, y] = pohyb(chuze.x, chuze.y, (f[0] * vy + r[0] * vx) * v, (f[1] * vy + r[1] * vx) * v, boxy, usecky());
       chuze.krok += Math.hypot(x - chuze.x, y - chuze.y);
       chuze.x = x; chuze.y = y;
       if (chuze.krok > (v / dt > 2 ? 1.1 : 0.7)) { chuze.krok = 0; zvuk.krok(chuze.x, chuze.y); }
@@ -543,5 +546,6 @@ async function spust(obsah) {
       snimky = 0; odkdy = ted;
     }
   });
+  mobil({ chuze, vstup, konec, akce, camera });
   window.__agoge = { scene, chuze, cas, nastavCas, stavDveri, camera, renderer, vybaveni, dvere };   // pro zkouseni
 }
